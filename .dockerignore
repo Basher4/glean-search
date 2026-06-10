@@ -1,0 +1,39 @@
+# Keep the build context tiny and ensure no secrets ever land in the image.
+
+# Secrets — never copy these in.
+.env
+.env.*
+*.pem
+*.key
+
+# VCS / IDE
+.git
+.gitignore
+.cursor
+.vscode
+.idea
+
+# Python build artifacts
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+build
+dist
+.venv
+venv
+
+# Docs / scaffolding not needed at runtime
+README.md
+*.md
+Makefile
+Dockerfile
+.dockerignore
+
+# OS junk
+.DS_Store
+Thumbs.db

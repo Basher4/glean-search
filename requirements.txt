@@ -1,0 +1,6 @@
+# Runtime deps for both the CLI (glean_chat.py) and the MCP server
+# (glean_mcp_server.py). Install with:  pip install -r requirements.txt
+requests>=2.31
+
+# Only needed for the MCP server. Pinned to the modern FastMCP API surface.
+mcp[cli]>=1.27

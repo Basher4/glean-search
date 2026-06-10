@@ -1,0 +1,4 @@
+#!/usr/bin/bash
+
+APP_PATH=$(dirname "$(readlink -f -- "$0";)";)
+python3 $APP_PATH/glean_chat.py --env-file $APP_PATH/.env "$@"
