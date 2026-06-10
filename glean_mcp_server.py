@@ -12,6 +12,9 @@ block:
 
     OKTA_SAML_HOSTED_LOGIN_SESSION_STORE  (required)
         Glean session cookie value. Same variable used by the CLI.
+    GLEAN_BACKEND_HOST                    (required)
+        Tenant-specific Glean backend host, e.g. nutanix-be.glean.com.
+        A full URL is also accepted. Same variable used by the CLI.
     GLEAN_DEFAULT_MODE                    (optional, default: thinking)
         Default agent mode when the caller does not specify one.
         One of: thinking, fast, auto, deep_research, default,
@@ -47,7 +50,12 @@ if str(_HERE) not in sys.path:
 
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 
-from glean_chat import AgentMode, GleanChat, load_cookies  # noqa: E402
+from glean_chat import (  # noqa: E402
+    AgentMode,
+    GleanChat,
+    load_cookies,
+    resolve_backend_url,
+)
 
 logger = logging.getLogger("glean-mcp")
 
@@ -68,14 +76,17 @@ _client: GleanChat | None = None
 def _get_client() -> GleanChat:
     """Lazy-construct the Glean client so server start does not require auth.
 
-    Authentication is only resolved on the first tool call. This lets the
-    server come up cleanly even if the cookie is missing, and surfaces a
-    clear error to the caller instead of crashing on startup.
+    Configuration is only resolved on the first tool call. This lets the
+    server come up cleanly even if the cookie or backend host is missing,
+    and surfaces a clear error to the caller instead of crashing on startup.
     """
     global _client
     if _client is None:
         cookies = load_cookies(env_file=_ENV_FILE)
-        _client = GleanChat(cookies=cookies, timeout=_REQUEST_TIMEOUT)
+        base_url = resolve_backend_url(env_file=_ENV_FILE)
+        _client = GleanChat(
+            cookies=cookies, base_url=base_url, timeout=_REQUEST_TIMEOUT
+        )
     return _client
 
 

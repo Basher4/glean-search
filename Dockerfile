@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
 # Container image for the Glean MCP server. Designed to run with
-#   docker run -i --rm -e OKTA_SAML_HOSTED_LOGIN_SESSION_STORE glean-mcp:latest
+#   docker run -i --rm -e OKTA_SAML_HOSTED_LOGIN_SESSION_STORE \
+#     -e GLEAN_BACKEND_HOST glean-mcp:latest
 # so the MCP host (Cursor, Claude Desktop, ...) can talk to it over stdio
 # with zero Python or pip installed on the host.
 

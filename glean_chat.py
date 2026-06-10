@@ -8,9 +8,19 @@ The okta-saml-hosted-login-session-store cookie is resolved in this order
   2. Environment variable (OKTA_SAML_HOSTED_LOGIN_SESSION_STORE)
   3. A .env file in the working directory
 
+The Glean backend host is tenant-specific (typically "<tenant>-be.glean.com",
+for example "nutanix-be.glean.com") and has no universal default. It is
+resolved the same way as the cookie:
+  1. Command-line argument (--backend-host)
+  2. Environment variable (GLEAN_BACKEND_HOST)
+  3. A .env file in the working directory
+
 Usage:
     # Single question (thinking mode, the default)
     python glean_chat.py "What is Glean?"
+
+    # Point at your tenant's backend (or set GLEAN_BACKEND_HOST / .env)
+    python glean_chat.py --backend-host nutanix-be.glean.com "What is Glean?"
 
     # Fast mode (no chain-of-thought reasoning)
     python glean_chat.py --mode fast "What is Glean?"
@@ -46,9 +56,13 @@ from typing import Any
 
 import requests
 
-GLEAN_BE_HOST = "nutanix-be.glean.com"
-GLEAN_BASE_URL = f"https://{GLEAN_BE_HOST}"
 GLEAN_APP_ORIGIN = "https://app.glean.com"
+
+# Environment variable / .env key for the tenant-specific Glean backend host.
+# Each Glean tenant has its own backend host (typically "<tenant>-be.glean.com",
+# e.g. "nutanix-be.glean.com"), so there is no sensible default and the value
+# must be supplied by the user.
+BACKEND_HOST_ENV = "GLEAN_BACKEND_HOST"
 
 COOKIE_ENV_MAP: dict[str, str] = {
     "okta-saml-hosted-login-session-store": "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE",
@@ -150,6 +164,54 @@ def load_cookies(
     return cookies
 
 
+def _normalize_base_url(host: str) -> str:
+    """Turn a user-supplied backend host (or URL) into a base URL.
+
+    Accepts either a bare host (``nutanix-be.glean.com``) or a full URL
+    (``https://nutanix-be.glean.com``) and always returns a scheme-prefixed
+    URL with no trailing slash.
+    """
+    host = host.strip().rstrip("/")
+    if host.startswith(("http://", "https://")):
+        return host
+    return f"https://{host}"
+
+
+def resolve_backend_url(
+    *,
+    cli_host: str | None = None,
+    env_file: Path = Path(".env"),
+) -> str:
+    """Resolve the tenant-specific Glean backend base URL.
+
+    Priority (first non-empty value wins):
+      1. *cli_host* — value passed via a command-line argument
+      2. ``GLEAN_BACKEND_HOST`` environment variable
+      3. ``GLEAN_BACKEND_HOST`` in the .env file
+
+    The value may be a bare host (``nutanix-be.glean.com``) or a full URL.
+    Raises ``RuntimeError`` if nothing is configured, since each Glean tenant
+    has its own backend host and there is no sensible universal default.
+    """
+    file_env = _parse_env_file(env_file)
+    host = (
+        cli_host
+        or os.environ.get(BACKEND_HOST_ENV)
+        or file_env.get(BACKEND_HOST_ENV)
+        or ""
+    ).strip()
+    if not host:
+        raise RuntimeError(
+            "No Glean backend host configured. Each Glean tenant has its own "
+            "backend host (typically <tenant>-be.glean.com, e.g. "
+            "nutanix-be.glean.com). Provide it via:\n"
+            "  - CLI:  --backend-host <tenant>-be.glean.com\n"
+            "  - Env:  export GLEAN_BACKEND_HOST=<tenant>-be.glean.com\n"
+            "  - File: add GLEAN_BACKEND_HOST=<tenant>-be.glean.com to .env"
+        )
+    return _normalize_base_url(host)
+
+
 @dataclass(slots=True)
 class ChatMessage:
     author: str  # "USER" or "GLEAN_AI"
@@ -172,9 +234,11 @@ class GleanChat:
     def __init__(
         self,
         cookies: dict[str, str],
+        base_url: str,
         timeout: int = REQUEST_TIMEOUT_SECONDS,
     ):
         self.cookies = cookies
+        self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
         self.session.cookies.update(self.cookies)
@@ -188,7 +252,7 @@ class GleanChat:
 
     def _post(self, endpoint: str, payload: dict[str, Any]) -> requests.Response:
         resp = self.session.post(
-            f"{GLEAN_BASE_URL}/api/v1/{endpoint}",
+            f"{self.base_url}/api/v1/{endpoint}",
             json=payload,
             timeout=self.timeout,
         )
@@ -218,7 +282,7 @@ class GleanChat:
         payload = self._build_payload(message, chat_id, save, mode)
         payload["stream"] = True
         with self.session.post(
-            f"{GLEAN_BASE_URL}/api/v1/chat",
+            f"{self.base_url}/api/v1/chat",
             json=payload,
             stream=True,
             timeout=self.timeout,
@@ -391,6 +455,12 @@ def main() -> None:
               2. OKTA_SAML_HOSTED_LOGIN_SESSION_STORE env var
               3. .env file (KEY=VALUE, one per line)
 
+            backend host resolution (first source wins):
+              1. --backend-host CLI flag
+              2. GLEAN_BACKEND_HOST env var
+              3. .env file
+              (tenant-specific, e.g. nutanix-be.glean.com)
+
             examples:
               %(prog)s "What is Glean?"                  # thinking (default)
               %(prog)s --mode fast "What is Glean?"      # fast, no reasoning
@@ -400,6 +470,7 @@ def main() -> None:
               %(prog)s --chat-id abc123 "tell me more"
               %(prog)s                                   # interactive REPL
               %(prog)s --okta-session-store TOK "Hi"     # explicit cookie
+              %(prog)s --backend-host nutanix-be.glean.com "Hi"  # set backend
         """),
     )
     parser.add_argument("question", nargs="?", help="question to ask (omit for REPL)")
@@ -431,6 +502,15 @@ def main() -> None:
         help="okta-saml-hosted-login-session-store cookie value (overrides env / .env)",
     )
     parser.add_argument(
+        "--backend-host",
+        metavar="HOST",
+        help=(
+            "Glean backend host for your tenant, e.g. nutanix-be.glean.com "
+            "(overrides GLEAN_BACKEND_HOST env / .env). A full URL is also "
+            "accepted."
+        ),
+    )
+    parser.add_argument(
         "--env-file",
         metavar="PATH",
         default=".env",
@@ -444,7 +524,10 @@ def main() -> None:
 
     try:
         cookies = load_cookies(cli_cookies=cli_cookies, env_file=Path(args.env_file))
-        client = GleanChat(cookies=cookies)
+        base_url = resolve_backend_url(
+            cli_host=args.backend_host, env_file=Path(args.env_file)
+        )
+        client = GleanChat(cookies=cookies, base_url=base_url)
     except RuntimeError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)

@@ -14,6 +14,7 @@ It supports:
 - Python 3.10+
 - `requests` Python package
 - Valid `okta-saml-hosted-login-session-store` cookie for your Glean tenant
+- Your tenant's Glean backend host (typically `<tenant>-be.glean.com`)
 
 ## Setup
 
@@ -46,10 +47,41 @@ OKTA_SAML_HOSTED_LOGIN_SESSION_STORE=YOUR_COOKIE_VALUE
 python3 glean_chat.py --okta-session-store "YOUR_COOKIE_VALUE" "What is Glean?"
 ```
 
-Cookie resolution order is:
-1. `--okta-session-store`
-2. `OKTA_SAML_HOSTED_LOGIN_SESSION_STORE` environment variable
-3. `.env` file (or a custom path from `--env-file`)
+Cookie resolution order is (first match wins):
+- `--okta-session-store`
+- `OKTA_SAML_HOSTED_LOGIN_SESSION_STORE` environment variable
+- `.env` file (or a custom path from `--env-file`)
+
+3. Configure your Glean backend host (tenant-specific):
+
+Each Glean tenant has its own backend host, typically `<tenant>-be.glean.com`.
+For example, Nutanix's backend is `nutanix-be.glean.com`. There is no default,
+so you must set it via one of (choose one):
+
+- Environment variable:
+
+```bash
+export GLEAN_BACKEND_HOST="nutanix-be.glean.com"
+```
+
+- `.env` file in this directory:
+
+```bash
+GLEAN_BACKEND_HOST=nutanix-be.glean.com
+```
+
+- CLI flag (one-off use):
+
+```bash
+python3 glean_chat.py --backend-host nutanix-be.glean.com "What is Glean?"
+```
+
+Backend host resolution order is (first match wins):
+- `--backend-host`
+- `GLEAN_BACKEND_HOST` environment variable
+- `.env` file (or a custom path from `--env-file`)
+
+A full URL (for example `https://nutanix-be.glean.com`) is also accepted.
 
 ## Install as `glean-chat`
 
@@ -153,7 +185,8 @@ REPL commands:
 - `--no-stream` disable streaming and return one full response
 - `--json` emit JSON output
 - `--okta-session-store TOKEN` provide cookie explicitly
-- `--env-file PATH` load cookie from specific env file
+- `--backend-host HOST` set the tenant Glean backend host (e.g. `nutanix-be.glean.com`)
+- `--env-file PATH` load cookie and backend host from specific env file
 
 ## Use as an MCP Server
 
@@ -206,9 +239,9 @@ piped in, and exiting cleanly — exactly the expected behaviour.
 
 Cursor reads MCP servers from `~/.cursor/mcp.json` (Claude Desktop has
 its own `mcp.json`). Add an entry under `mcpServers`. All configuration
-— including the Glean session cookie — is passed through the `env`
-block of this definition file. Docker forwards each var listed in `-e`
-into the container.
+— including the Glean session cookie and backend host — is passed
+through the `env` block of this definition file. Docker forwards each
+var listed in `-e` into the container.
 
 ```json
 {
@@ -218,18 +251,21 @@ into the container.
       "args": [
         "run", "-i", "--rm",
         "-e", "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE",
+        "-e", "GLEAN_BACKEND_HOST",
         "glean-mcp:latest"
       ],
       "env": {
-        "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "YOUR_COOKIE_VALUE"
+        "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "YOUR_COOKIE_VALUE",
+        "GLEAN_BACKEND_HOST": "nutanix-be.glean.com"
       }
     }
   }
 }
 ```
 
-`make mcp-config` prints exactly this snippet, pre-filled with the right
-image tag and using your `DOCKER` binary. To use a different runtime
+`make mcp-config` prints this snippet (with `YOUR_BACKEND_HOST` as a
+placeholder for your tenant's host), pre-filled with the right image tag
+and using your `DOCKER` binary. To use a different runtime
 (e.g. Podman) or a custom tag:
 
 ```bash
@@ -250,12 +286,14 @@ To override defaults from `mcp.json`, list each one under both `args`
 "args": [
   "run", "-i", "--rm",
   "-e", "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE",
+  "-e", "GLEAN_BACKEND_HOST",
   "-e", "GLEAN_DEFAULT_MODE",
   "-e", "GLEAN_REQUEST_TIMEOUT",
   "glean-mcp:latest"
 ],
 "env": {
   "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "...",
+  "GLEAN_BACKEND_HOST": "nutanix-be.glean.com",
   "GLEAN_DEFAULT_MODE": "fast",
   "GLEAN_REQUEST_TIMEOUT": "1800"
 }
@@ -288,7 +326,8 @@ make mcp-run     # run the server over stdio (Ctrl+C to exit)
       "command": "python3",
       "args": ["/ABSOLUTE/PATH/TO/glean_mcp_server.py"],
       "env": {
-        "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "YOUR_COOKIE_VALUE"
+        "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "YOUR_COOKIE_VALUE",
+        "GLEAN_BACKEND_HOST": "nutanix-be.glean.com"
       }
     }
   }
@@ -305,6 +344,7 @@ Docker setup, each variable you want overridden also needs a matching
 | Variable | Required | Default | Purpose |
 | -------- | -------- | ------- | ------- |
 | `OKTA_SAML_HOSTED_LOGIN_SESSION_STORE` | yes | — | Glean session cookie. Same one the CLI uses. |
+| `GLEAN_BACKEND_HOST` | yes | — | Tenant-specific Glean backend host, e.g. `nutanix-be.glean.com`. A full URL is also accepted. Same one the CLI uses. |
 | `GLEAN_DEFAULT_MODE` | no | `thinking` | Default agent mode if the caller omits one. |
 | `GLEAN_REQUEST_TIMEOUT` | no | `600` | HTTP timeout (seconds). Raise for `deep_research`. |
 | `GLEAN_LIST_CHATS_DEFAULT_LIMIT` | no | `20` | Default page size for `glean_list_chats`. |
@@ -331,6 +371,11 @@ Once the server is registered, the agent can call the tools naturally:
   - Docker path: also confirm `-e OKTA_SAML_HOSTED_LOGIN_SESSION_STORE`
     is in `args` so Docker forwards it.
   - Restart the MCP host after editing `mcp.json`.
+- **`No Glean backend host configured`**
+  - Set `GLEAN_BACKEND_HOST` (e.g. `nutanix-be.glean.com`) in the `env`
+    block of `mcp.json`.
+  - Docker path: also confirm `-e GLEAN_BACKEND_HOST` is in `args` so
+    Docker forwards it.
 - **Tool call fails with `401 Unauthorized`**
   - Cookie expired. Refresh it in the Glean web app and update
     `OKTA_SAML_HOSTED_LOGIN_SESSION_STORE` in `mcp.json`.
@@ -382,6 +427,9 @@ After copying, start a new Cursor agent/chat so the skill is picked up from `SKI
 
 - **`No okta-saml-hosted-login-session-store cookie found`**
   - Set `OKTA_SAML_HOSTED_LOGIN_SESSION_STORE` in env or `.env`, or pass `--okta-session-store`.
+
+- **`No Glean backend host configured`**
+  - Set `GLEAN_BACKEND_HOST` (e.g. `nutanix-be.glean.com`) in env or `.env`, or pass `--backend-host`.
 
 - **`Request failed` errors**
   - Verify cookie is still valid (session may have expired).

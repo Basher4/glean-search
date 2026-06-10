@@ -48,7 +48,8 @@ mcp-config-local:
 	@echo '  "command": "$(PYTHON)",'
 	@echo '  "args": ["$(MCP_SOURCE)"],'
 	@echo '  "env": {'
-	@echo '    "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "YOUR_COOKIE_VALUE"'
+	@echo '    "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "YOUR_COOKIE_VALUE",'
+	@echo '    "GLEAN_BACKEND_HOST": "YOUR_BACKEND_HOST"'
 	@echo '  }'
 	@echo '}'
 
@@ -66,6 +67,7 @@ docker-rebuild:
 docker-run:
 	@echo '' | $(DOCKER) run -i --rm \
 	  -e OKTA_SAML_HOSTED_LOGIN_SESSION_STORE \
+	  -e GLEAN_BACKEND_HOST \
 	  -e GLEAN_DEFAULT_MODE \
 	  -e GLEAN_REQUEST_TIMEOUT \
 	  -e GLEAN_MCP_LOG_LEVEL \
@@ -79,10 +81,12 @@ mcp-config:
 	@echo '  "args": ['
 	@echo '    "run", "-i", "--rm",'
 	@echo '    "-e", "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE",'
+	@echo '    "-e", "GLEAN_BACKEND_HOST",'
 	@echo '    "$(IMAGE)"'
 	@echo '  ],'
 	@echo '  "env": {'
-	@echo '    "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "YOUR_COOKIE_VALUE"'
+	@echo '    "OKTA_SAML_HOSTED_LOGIN_SESSION_STORE": "YOUR_COOKIE_VALUE",'
+	@echo '    "GLEAN_BACKEND_HOST": "YOUR_BACKEND_HOST"'
 	@echo '  }'
 	@echo '}'
 
